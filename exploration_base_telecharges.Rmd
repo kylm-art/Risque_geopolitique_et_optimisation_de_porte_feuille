@@ -1,0 +1,563 @@
+---
+title: "Qualité des données BRVM et choix de la période d'étude"
+subtitle: "PFE GR1 — Diversification d'un portefeuille actions sous risque géopolitique"
+author: "Groupe GR1"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+params:
+  script_import: "import_donnees.R"   # votre script d'import (CAC 40, KOSPI, BRVM)
+  debut_etude: "2012-01-01"           # début proposé ("2011-06-01" pour l'autre option)
+  fin_etude: "2025-12-31"
+  seuil_presence: 0.75                # part minimale des séances cotées, sur la pire année
+  ecart_max_jours: 30                 # plus long trou autorisé entre deux cotations (jours)
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 9, fig.height = 5)
+library(tidyverse)
+library(knitr)
+```
+
+# Note de synthèse
+
+## Le constat
+
+Le nombre de lignes par an de la base des 30 actions est un multiple de 10 pour le CAC 40 et le KOSPI, mais pas pour la BRVM. Par exemple, la BRVM compte 1 770 lignes en 2010 et 1 370 en 2011. Les 10 actions BRVM retenues n'ont donc pas les mêmes dates de cotation.
+
+## Ce que montrent les vérifications (partie 2)
+
+1. **Le nombre de jours cotés varie beaucoup selon l'action.** Sur 2010-2025, SNTS (Sonatel) a 3 911 lignes, presque toutes les séances. SLBC (Solibra) n'en a que 2 044. Les jours fériés ne peuvent pas expliquer cet écart, puisqu'ils touchent tout le marché de la même façon. Les dates manquantes sont donc propres à chaque titre.
+2. **Les jours sans échange n'apparaissent presque jamais avec un volume nul.** Pour 9 titres sur 10, une seule ligne a un volume manquant (`NA`), et c'est la même date pour tous : le 7 novembre 2025. La cause est inconnue, mais il s'agit d'un point isolé. SLBC est la seule action avec beaucoup de lignes à volume nul (182).
+3. **Il y a deux sortes de trous.**
+   - Des **trous courts** de quelques jours à moins d'un mois, cohérents avec des séances sans échange pour des titres peu liquides. SNTS n'a aucun trou de plus de 18 jours.
+   - Des **trous longs** concentrés début 2011. BICC, SOGC, SPHC et STBC ne sont plus cotées après le **11 février 2011** (probleme en Côte d'ivoire éventuellement) et ne reprennent qu'entre le 18 avril et le 6 mai 2011. SGBC a un trou du 8 mars au 13 avril 2011.
+4. **SLBC (Solibra) se distingue nettement.** Elle a 5 trous de plus de 30 jours, dont un de 129 jours (décembre 2010 à mai 2011), et deux en 2024 (67 et 102 jours).
+
+## L'explication des trous de 2011
+
+Ces dates correspondent à la crise post-électorale ivoirienne. La BRVM a suspendu ses cotations le 11 février 2011 pour déménager provisoirement à Bamako, puis a repris les échanges le 1er mars ([Bloomberg](https://www.bloomberg.com/news/articles/2011-03-16/west-african-stock-market-s-trading-value-halved-after-relocation-to-mali)). Elle n'est revenue en activité complète à Abidjan qu'à la mi-mai 2011 ([Reuters](https://reuters.screenocean.com/record/181603)).
+
+- Le plus long trou de SNTS (11 février au 1er mars 2011, soit 18 jours) correspond exactement à la suspension du marché.
+- Plusieurs titres ivoiriens sont restés sans cotation jusqu'en avril-mai 2011, donc plus longtemps que le marché. Nous ne savons pas s'il s'agit d'une suspension propre à chaque titre ou d'une absence d'échanges. Dans les deux cas, c'est un **événement de marché réel**, pas une erreur d'importation.
+
+## Pourquoi changer le critère de sélection BRVM
+
+Le filtre actuel `nb_annees >= 15` vérifie seulement qu'une action a **au moins une ligne dans 15 années différentes**. Une action cotée 60 jours par an, ou suspendue plusieurs mois, peut donc passer ce filtre.
+
+Nous proposons de remplacer ce filtre par un **critère de présence**, dans la même logique de minimum que pour la valeur échangée :
+
+- **Présence la pire année** : pour chaque année, on calcule la part des séances du marché où l'action est cotée. On garde la plus faible, qui doit être d'au moins `r scales::percent(params$seuil_presence)`.
+- **Plus long trou** : l'écart maximal entre deux cotations doit être d'au plus `r params$ecart_max_jours` jours.
+- **Présence au début et à la fin** de la période d'étude.
+
+Le classement des titres éligibles reste celui de la **valeur échangée annuelle minimale**.
+
+Nous ne classons pas directement par nombre de jours cotés. Ce nombre mesure la **régularité** des échanges, pas leur **taille** : une action peut être échangée tous les jours pour de très petits montants. Le critère de présence sert donc de **filtre**, et la valeur échangée minimale de **classement**. Les seuils (`r scales::percent(params$seuil_presence)`, `r params$ecart_max_jours` jours) sont à discuter. On peut les modifier dans l'en-tête du fichier.
+
+## Conséquences si l'on garde 2010-2025
+
+En passant en données hebdomadaires ou mensuelles, on reporte le dernier prix connu pendant les trous. Pendant février à mai 2011, quatre à cinq titres auraient donc un **prix figé** (rendements nuls), suivi d'un **saut** à la reprise. Leur volatilité et leurs corrélations avec les autres marchés seraient **sous-estimées**, ce qui ferait paraître la diversification par la BRVM meilleure qu'elle ne l'est. C'est précisément le biais à éviter dans une étude sur la diversification en période de crise.
+
+Aussi, la trading value utilisait les prix ajusté(qui prennent en compte les dividentes), pourtant les prix en cours sont mieux.
+
+## Décision proposée
+
+Commencer l'étude **après la crise de 2011**, pour les **trois marchés** à la même date. Deux options :
+
+| | Juin 2011 | Janvier 2012 (recommandé) |
+|---|---|---|
+| Marché BRVM | revenu à la normale (mi-mai 2011) | revenu à la normale |
+| Données mensuelles | 175 mois | 168 mois (14 ans) |
+| Valeur échangée annuelle minimale | 2011 ne compte que 7 mois, donc elle serait mécaniquement la plus faible : il faut l'exclure ou utiliser des fenêtres de 12 mois | 14 années civiles complètes, critère appliqué tel quel |
+
+**Nous recommandons de commencer en janvier 2012.** On perd 7 mois par rapport à juin 2011, mais le critère de sélection reste simple et comparable d'une année à l'autre. Quatorze ans de données mensuelles restent largement suffisants pour estimer les modèles.
+
+**À faire ensuite :**
+
+- refaire la sélection des trois marchés sur `r params$debut_etude` – `r params$fin_etude` : changer `from = "2010-01-01"` dans le script d'import, `nb_annees == 16` en `nb_annees == 14` et la date de début `2010-01-15` en `2012-01-15` pour CAC 40 et KOSPI ;
+- appliquer le nouveau critère de présence à la BRVM (partie 3) ;
+- supprimer ou mettre à 0 le volume manquant du 7 novembre 2025 ;
+- signaler dans le rapport l'épisode de 2011 et le prix figé des titres BRVM peu échangés, même après 2012.
+
+# Vérifications
+
+## Chargement des données
+
+Le script d'import est lancé une seule fois, puis ses tables sont enregistrées dans `data/donnees_import.rds`. Pour forcer un nouveau téléchargement, supprimez ce fichier.
+
+```{r chargement}
+cache <- "data/donnees_import.rds"
+
+if (!file.exists(cache)) {
+  source(params$script_import, local = knitr::knit_global())
+  dir.create("data", showWarnings = FALSE)
+  saveRDS(list(table_brvm         = table_brvm,          # TOUTES les actions BRVM
+               table_finale_cac40 = table_finale_cac40,  # 10 actions retenues
+               table_finale_kospi = table_finale_kospi,
+               table_finale_brvm  = table_finale_brvm),
+          cache)
+}
+list2env(readRDS(cache), envir = knitr::knit_global())
+
+# Base des 30 actions retenues (colonnes utiles aux vérifications)
+colonnes <- c("marche", "ticker", "date", "annee", "volume", "trading_value_eur")
+base <- bind_rows(table_finale_cac40 %>% select(all_of(colonnes)),
+                  table_finale_kospi %>% select(all_of(colonnes)),
+                  table_finale_brvm  %>% select(all_of(colonnes))) %>%
+  distinct(ticker, date, .keep_all = TRUE)
+
+brvm <- base %>% filter(marche == "BRVM")
+
+# Calendrier des séances BRVM : dates où au moins un titre de la BRVM est coté
+seances <- table_brvm %>% distinct(date) %>% mutate(annee = year(date))
+```
+
+## Nombre de lignes par an et par marché
+
+Avec 10 actions cotées les mêmes jours, chaque valeur devrait être proche d'un multiple de 10.
+
+```{r lignes-par-an}
+base %>%
+  count(annee, marche) %>%
+  pivot_wider(names_from = marche, values_from = n) %>%
+  kable()
+```
+
+## Nombre de jours cotés par action BRVM
+
+`taux_presence` est la part des séances BRVM de 2010-2025 où l'action est cotée.
+
+```{r presence}
+brvm %>%
+  group_by(ticker) %>%
+  summarise(premiere_date   = min(date),
+            derniere_date   = max(date),
+            jours_cotes     = n(),
+            taux_presence   = jours_cotes / nrow(seances),
+            jours_volume_NA = sum(is.na(volume)),
+            jours_volume_0  = sum(volume == 0, na.rm = TRUE),
+            .groups = "drop") %>%
+  arrange(taux_presence) %>%
+  mutate(taux_presence = scales::percent(taux_presence, accuracy = 1)) %>%
+  kable()
+```
+
+## Volumes manquants
+
+À quelles dates les volumes sont-ils manquants, et pour combien de titres ?
+
+```{r volumes-na}
+brvm %>%
+  filter(is.na(volume)) %>%
+  count(date, name = "nb_titres") %>%
+  kable()
+```
+
+## Trous entre deux cotations
+
+`ecart` est le nombre de jours calendaires entre deux cotations consécutives d'un même titre. Un week-end donne un écart de 3 jours.
+
+```{r trous}
+trous <- brvm %>%
+  arrange(ticker, date) %>%
+  group_by(ticker) %>%
+  mutate(date_precedente = lag(date),
+         ecart = as.numeric(date - date_precedente)) %>%
+  ungroup()
+
+# Résumé par titre
+trous %>%
+  group_by(ticker) %>%
+  summarise(ecart_max    = max(ecart, na.rm = TRUE),
+            trous_sup_10 = sum(ecart > 10, na.rm = TRUE),
+            trous_sup_30 = sum(ecart > 30, na.rm = TRUE),
+            .groups = "drop") %>%
+  arrange(desc(ecart_max)) %>%
+  kable()
+
+# Détail des trous de plus de 30 jours
+trous %>%
+  filter(ecart > 30) %>%
+  select(ticker, date_precedente, date, ecart) %>%
+  kable()
+```
+
+## Vue d'ensemble : part des séances cotées chaque mois
+
+Chaque case est un mois. Plus elle est foncée, plus l'action a été cotée pendant ce mois. Les bandes claires sont les trous. La ligne pointillée marque le début d'étude proposé.
+
+```{r graphique, fig.height = 4.5}
+seances_mois <- seances %>% count(mois = floor_date(date, "month"), name = "n_seances")
+
+brvm %>%
+  count(ticker, mois = floor_date(date, "month"), name = "n_cotes") %>%
+  complete(ticker, mois = seances_mois$mois, fill = list(n_cotes = 0)) %>%
+  left_join(seances_mois, by = "mois") %>%
+  mutate(taux = n_cotes / n_seances) %>%
+  ggplot(aes(mois, fct_rev(ticker), fill = taux)) +
+  geom_tile(width = 31) +              # 31 jours : pas de blanc entre deux mois
+  geom_vline(xintercept = as.Date(params$debut_etude), linetype = "dashed", linewidth = 0.7,
+             colour = "black") +
+  scale_fill_gradient(low = "#cce3fd", high = "#0e3d7e", limits = c(0, 1),
+                      labels = scales::percent) +
+  scale_x_date(date_breaks = "2 years", date_labels = "%Y", expand = c(0, 0)) +
+  labs(x = NULL, y = NULL, fill = "Séances\ncotées",
+       title = "BRVM : part des séances où chaque action est cotée, par mois") +
+  theme_minimal(base_size = 11) +
+  theme(panel.grid = element_blank())
+```
+
+# Nouveau critère de sélection BRVM
+
+Ce critère est appliqué à **toutes** les actions BRVM téléchargées, sur la période d'étude `r params$debut_etude` – `r params$fin_etude`.
+
+```{r selection}
+debut <- as.Date(params$debut_etude)
+fin   <- as.Date(params$fin_etude)
+
+brvm_periode <- table_brvm %>%
+  filter(date >= debut, date <= fin) %>%
+  distinct(ticker, date, .keep_all = TRUE)
+
+seances_an <- seances %>%
+  filter(date >= debut, date <= fin) %>%
+  count(annee, name = "n_seances")
+
+# Jours cotés et valeur échangée de chaque année (année absente = 0)
+par_an <- brvm_periode %>%
+  group_by(ticker, annee) %>%
+  summarise(jours_cotes = n(),
+            tv_annuelle = sum(trading_value_eur, na.rm = TRUE),
+            .groups = "drop") %>%
+  complete(ticker, annee = seances_an$annee,
+           fill = list(jours_cotes = 0, tv_annuelle = 0)) %>%
+  left_join(seances_an, by = "annee") %>%
+  mutate(presence = jours_cotes / n_seances)
+
+# Dates extrêmes et plus long trou
+dates <- brvm_periode %>%
+  arrange(ticker, date) %>%
+  group_by(ticker) %>%
+  summarise(premiere_date = min(date),
+            derniere_date = max(date),
+            ecart_max     = max(as.numeric(diff(date)), 0),
+            .groups = "drop")
+
+actuelles <- unique(table_finale_brvm$ticker)
+
+selection <- par_an %>%
+  group_by(ticker) %>%
+  summarise(presence_min = min(presence),
+            annee_pire   = annee[which.min(presence)],
+            tv_min_Meur  = min(tv_annuelle) / 1e6,
+            .groups = "drop") %>%
+  left_join(dates, by = "ticker") %>%
+  mutate(eligible = premiere_date <= debut + 15 &
+                    derniere_date >= fin - 15 &
+                    presence_min  >= params$seuil_presence &
+                    ecart_max     <= params$ecart_max_jours) %>%
+  arrange(desc(eligible), desc(tv_min_Meur)) %>%
+  mutate(rang           = if_else(eligible, row_number(), NA_integer_),
+         retenue        = eligible & rang <= 10,
+         retenue_avant  = ticker %in% actuelles)
+```
+
+**Les 10 actions retenues avec le nouveau critère, et celles de l'ancienne sélection :**
+
+```{r comparaison}
+selection %>%
+  filter(retenue | retenue_avant) %>%
+  mutate(presence_min = scales::percent(presence_min, accuracy = 1),
+         tv_min_Meur  = round(tv_min_Meur, 2)) %>%
+  select(rang, ticker, retenue, retenue_avant, presence_min, annee_pire,
+         ecart_max, tv_min_Meur) %>%
+  kable()
+```
+
+- Entrent dans la sélection : `r paste(setdiff(selection$ticker[selection$retenue], actuelles), collapse = ", ")`
+- Sortent de la sélection : `r paste(setdiff(actuelles, selection$ticker[selection$retenue]), collapse = ", ")`
+- Nombre d'actions éligibles : `r sum(selection$eligible)` (s'il est inférieur à 10, assouplir les seuils dans l'en-tête).
+
+```{r export, include = FALSE}
+write_csv(selection, "data/selection_brvm_presence.csv")
+```
+
+## base mensuelle
+```{r}
+
+
+
+# Somme / max / min qui renvoient NA (et pas 0 ou -Inf) si tout est manquant
+somme <- function(x) if (all(is.na(x))) NA_real_ else sum(x, na.rm = TRUE)
+maxi  <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+mini  <- function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
+
+table_globale_mensuelle <- table_globale_quotidienne %>%
+  distinct(ticker, date, .keep_all = TRUE) %>%
+  arrange(ticker, date) %>%
+  group_by(ticker, marche, devise, mois = floor_date(date, "month")) %>%
+  summarise(
+    nb_jours_cotes     = n(),
+    # Variables en EUR
+    prix_ajuste_eur    = last(prix_ajuste_eur),
+    trading_value_eur  = somme(trading_value_eur),
+    volume             = somme(volume),
+    # Cours en devise locale
+    ouverture          = first(ouverture),
+    plus_haut          = maxi(plus_haut),
+    plus_bas           = mini(plus_bas),
+    cloture            = last(cloture),
+    variation_pct_mois = (last(cloture) / first(ouverture) - 1) * 100,
+    # Yahoo (CAC 40, KOSPI)
+    adjusted_local     = last(adjusted),
+    eur_krw            = last(eur_krw),
+    # BRVM
+    volume_titres      = somme(volume_titres),
+    volume_fcfa        = somme(volume_fcfa),
+    .groups = "drop"
+  ) %>%
+  # Mois sans aucune cotation : dernier prix reporté, volumes à 0
+  complete(nesting(ticker, marche, devise), mois) %>%
+  group_by(ticker) %>%
+  fill(prix_ajuste_eur, cloture, adjusted_local, eur_krw, .direction = "down") %>%
+  mutate(
+    nb_jours_cotes    = replace_na(nb_jours_cotes, 0),
+    volume            = replace_na(volume, 0),
+    trading_value_eur = replace_na(trading_value_eur, 0),
+    rendement_eur     = prix_ajuste_eur / lag(prix_ajuste_eur) - 1,  # rendement mensuel en EUR
+    annee             = year(mois)
+  ) %>%
+  ungroup()
+
+
+
+write_csv(table_globale_mensuelle, "data/base_mensuelle_24_actions.csv")
+head(table_globale_mensuelle)
+```
+
+
+## Données sius la forme nécessaire aux modèles
+```{r}
+table_globale_mensuelle_mod <- table_globale_mensuelle %>%
+  select(mois, ticker, rendement_eur) %>%
+  pivot_wider(names_from = ticker, values_from = rendement_eur)
+tail(table_globale_mensuelle_mod)
+```
+## Exploration des rendements
+C'est le rendement des prix de cloture qui sera utilisé ici
+```{r}
+library(tidyverse)
+library(tidyquant)
+library(DataExplorer)
+library(corrplot)
+
+prix <- "prix_ajuste_eur"   # EUR, dividendes inclus. Mettre "cloture" pour devise locale hors dividendes
+couleurs <- c("BRVM" = "#257de0", "CAC 40" = "#f47230", "KOSPI" = "#00b894")
+
+# Rendements mensuels, format long (1 ligne par action et par mois)
+rdt <- table_globale_mensuelle %>%
+  arrange(marche, ticker, mois) %>%
+  mutate(ticker = fct_inorder(ticker)) %>%             # actions rangées par marché
+  group_by(ticker) %>%
+  mutate(r = .data[[prix]] / lag(.data[[prix]]) - 1) %>%
+  ungroup() %>%
+  filter(!is.na(r))                                    # retire le 1er mois
+
+# Même chose en matrice (1 ligne par mois, 1 colonne par action) : format des modèles
+R <- rdt %>%
+  select(mois, ticker, r) %>%
+  pivot_wider(names_from = ticker, values_from = r) %>%
+  arrange(mois)
+
+# Graphique : une case par action, une couleur par marché
+par_action <- function(g, titre) {
+  g + facet_wrap(~ ticker, ncol = 5, scales = "free_y") +
+    scale_colour_manual(values = couleurs) +
+    labs(title = titre, x = NULL, y = NULL, colour = NULL) +
+    theme_minimal(base_size = 9) + theme(legend.position = "top")
+}
+
+# =====================================================================
+# QUESTION 1 — Les données sont-elles exploitables par Markowitz ?
+# =====================================================================
+
+# 1a. Valeurs manquantes
+plot_intro(R)
+
+# 1b. Évolution des prix en base 100
+base100 <- rdt %>%
+  group_by(ticker) %>%
+  mutate(base100 = 100 * cumprod(1 + r)) %>%
+  ungroup()
+
+par_action(ggplot(base100, aes(mois, base100, colour = marche)) + geom_line(linewidth = 0.4),
+           "Prix en base 100")
+
+# 1c. Statistiques descriptives des rendements mensuels
+stats <- rdt %>%
+  group_by(marche, ticker) %>%
+  summarise(moyenne    = mean(r),
+            mediane    = median(r),
+            ecart_type = sd(r),
+            min        = min(r),
+            max        = max(r),
+            asymetrie  = mean((r - mean(r))^3) / sd(r)^3,   # 0 pour une loi normale
+            kurtosis   = mean((r - mean(r))^4) / sd(r)^4,   # 3 pour une loi normale
+            p_shapiro  = shapiro.test(r)$p.value,           # < 0,05 : normalité rejetée
+            .groups = "drop")
+print(stats %>% mutate(across(where(is.numeric), ~ round(.x, 3))), n = Inf)
+
+# 1d. Densités et QQ-plots (points sur la droite = loi normale)
+par_action(ggplot(rdt, aes(r, colour = marche)) + geom_density(),
+           "Densité des rendements mensuels")
+
+par_action(ggplot(rdt, aes(sample = r, colour = marche)) +
+             stat_qq(size = 0.6) + stat_qq_line(colour = "grey40"),
+           "QQ-plots des rendements mensuels")
+
+# 1e. Matrice de corrélation des 30 actions (rangées par marché)
+corrplot(cor(R %>% select(-mois)), method = "color", tl.cex = 0.6, tl.col = "black")
+
+# =====================================================================
+# QUESTION 2 — Comment les rendements se comportent-ils en crise ?
+# =====================================================================
+
+# Rendement de chaque marché = moyenne de ses 10 actions (portefeuille équipondéré)
+marches <- rdt %>%
+  group_by(mois, marche) %>%
+  summarise(r = mean(r), .groups = "drop") %>%
+  pivot_wider(names_from = marche, values_from = r)
+
+# Mois de stress : VIX de fin de mois dans le quart le plus élevé
+vix <- tq_get("^VIX", from = min(marches$mois), to = max(marches$mois) + months(1)) %>%
+  group_by(mois = floor_date(date, "month")) %>%
+  summarise(vix = last(close), .groups = "drop")
+
+marches <- marches %>%
+  left_join(vix, by = "mois") %>%
+  mutate(regime = if_else(vix >= quantile(vix, 0.75, na.rm = TRUE), "stress", "calme"))
+
+# 2a. Corrélations et volatilités annualisées : mois calmes contre mois de stress
+for (g in c("calme", "stress")) {
+  d <- marches %>% filter(regime == g) %>% select(BRVM, `CAC 40`, KOSPI)
+  cat("\n=== Mois", g, ":", nrow(d), "mois ===\nCorrélations :\n")
+  print(round(cor(d), 2))
+  cat("Volatilité annualisée :\n")
+  print(round(sapply(d, sd) * sqrt(12), 3))
+}
+
+# 2b. Corrélations glissantes sur 36 mois entre marchés
+fenetre <- 36
+cor_glissante <- function(x, y) {
+  c(rep(NA, fenetre - 1),
+    map_dbl(fenetre:length(x), ~ cor(x[(.x - fenetre + 1):.x], y[(.x - fenetre + 1):.x])))
+}
+
+marches %>%
+  mutate(`CAC 40 - KOSPI` = cor_glissante(`CAC 40`, KOSPI),
+         `CAC 40 - BRVM`  = cor_glissante(`CAC 40`, BRVM),
+         `KOSPI - BRVM`   = cor_glissante(KOSPI, BRVM)) %>%
+  select(mois, contains(" - ")) %>%
+  pivot_longer(-mois, names_to = "paire", values_to = "correlation") %>%
+  ggplot(aes(mois, correlation, colour = paire)) +
+  geom_hline(yintercept = 0, colour = "grey60") +
+  geom_line(linewidth = 0.7, na.rm = TRUE) +
+  scale_colour_manual(values = unname(couleurs)) +
+  labs(title = "Corrélations glissantes sur 36 mois", x = NULL, y = NULL, colour = NULL) +
+  theme_minimal(base_size = 10) + theme(legend.position = "top")
+
+# =====================================================================
+# QUESTION 3 — La faible corrélation de la BRVM est-elle fiable ?
+# =====================================================================
+
+# 3a. Signes de prix figés, action par action
+#     beaucoup de rendements nuls + autocorrélation positive = prix qui réagissent en retard
+rdt %>%
+  group_by(marche, ticker) %>%
+  summarise(part_rendements_nuls = mean(r == 0),
+            jours_cotes_moyen    = mean(nb_jours_cotes),
+            autocorr_1_mois      = cor(r, lag(r), use = "complete.obs"),
+            .groups = "drop") %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  print(n = Inf)
+
+# 3b. Corrélation de la BRVM avec les autres marchés : même mois et un mois plus tard
+#     Si la corrélation avec le mois précédent est nette, la BRVM réagit avec retard :
+#     la corrélation du même mois sous-estime alors le vrai lien.
+marches %>%
+  summarise(CAC40_meme_mois         = cor(BRVM, `CAC 40`),
+            CAC40_mois_precedent    = cor(BRVM, lag(`CAC 40`), use = "complete.obs"),
+            KOSPI_meme_mois         = cor(BRVM, KOSPI),
+            KOSPI_mois_precedent    = cor(BRVM, lag(KOSPI), use = "complete.obs")) %>%
+  round(2)
+```
+
+##test d'adéquation à la loi normale
+```{r}
+
+# install.packages("nortest")
+library(tidyverse)
+library(nortest)
+library(knitr)
+
+prix  <- "prix_ajuste_eur"   # ou "cloture"
+seuil <- 0.05
+
+rdt <- table_globale_mensuelle %>%
+  arrange(marche, ticker, mois) %>%
+  group_by(ticker) %>%
+  mutate(r = .data[[prix]] / lag(.data[[prix]]) - 1) %>%
+  ungroup() %>%
+  filter(!is.na(r))
+
+# 1. Les trois tests pour chaque action
+#    Kolmogorov-Smirnov : version de Lilliefors (lillie.test), car la moyenne et
+#    l'écart-type de la loi normale sont estimés sur les données. Le ks.test
+#    classique ne le prévoit pas et accepterait la normalité trop souvent.
+tests <- rdt %>%
+  group_by(marche, ticker) %>%
+  summarise(
+    n         = n(),
+    asymetrie = mean((r - mean(r))^3) / sd(r)^3,     # 0 pour une loi normale
+    kurtosis  = mean((r - mean(r))^4) / sd(r)^4,     # 3 pour une loi normale
+    p_shapiro = shapiro.test(r)$p.value,
+    p_ks      = lillie.test(r)$p.value,
+    p_jb      = 1 - pchisq(n / 6 * (asymetrie^2 + (kurtosis - 3)^2 / 4), df = 2),
+    .groups = "drop"
+  )
+
+# 2. Tableau lisible : p-values arrondies et verdict de chaque test
+verdict <- function(p) if_else(p < seuil, "Rejetée", "Normale")
+p_lisible <- function(p) if_else(p < 0.001, "< 0.001", format(round(p, 3), nsmall = 3))
+
+tableau <- tests %>%
+  transmute(
+    Marché          = marche,
+    Action          = ticker,
+    Asymétrie       = round(asymetrie, 2),
+    Kurtosis        = round(kurtosis, 2),
+    `Shapiro-Wilk`  = paste0(p_lisible(p_shapiro), " (", verdict(p_shapiro), ")"),
+    `Kolmogorov-S.` = paste0(p_lisible(p_ks),      " (", verdict(p_ks), ")"),
+    `Jarque-Bera`   = paste0(p_lisible(p_jb),      " (", verdict(p_jb), ")"),
+    `Tests rejetant`= (p_shapiro < seuil) + (p_ks < seuil) + (p_jb < seuil)
+  )
+
+kable(tableau, align = "llrrlllc",
+      caption = "Tests de normalité des rendements mensuels (p-value et verdict au seuil de 5 %)")
+
+# 3. Résumé par marché : nombre d'actions dont la normalité est rejetée
+tests %>%
+  group_by(Marché = marche) %>%
+  summarise(Actions                    = n(),
+            `Rejet Shapiro-Wilk`       = sum(p_shapiro < seuil),
+            `Rejet Kolmogorov-Smirnov` = sum(p_ks < seuil),
+            `Rejet Jarque-Bera`        = sum(p_jb < seuil),
+            `Rejet par les 3 tests`    = sum(p_shapiro < seuil & p_ks < seuil & p_jb < seuil)) %>%
+  kable(caption = "Nombre d'actions dont la normalité est rejetée, par marché")
+```
+
